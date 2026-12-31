@@ -13,7 +13,7 @@ You need Windows 10 or 11, your own copy of SimCity (2013) version 10.3.6.0, sta
    folders `SimCity` and `SimCityData`.
 3. **Look for Simoder**, the mod loader: a file `SimCity\d3d9.dll` or a folder `mods\simoder.base`. If you find neither,
    take the zip with **"full"** in its name. It includes Simoder 0.4.0. If you use Simoder, take the one with **"plugin"** in its name, and update
-   [Simoder](https://github.com/SimCity13-Modders/Simoder/releases) first if it is older than 0.4.0. A `d3d9.dll` from a graphics mod cannot be used together with Simoder.
+   [Simoder](https://github.com/SimCity13-Modders/Simoder/releases) and [Simoder-Base](https://github.com/SimCity13-Modders/Simoder-Base/releases) first if they are older than 0.4.0. A `d3d9.dll` from a graphics mod cannot be used together with Simoder.
 4. **Download that zip** and extract it into the game folder. Get it only from the links on this page. With
    the "full" zip, if Windows says files are already there, click **Cancel** and do step 3 again. Afterwards `mods` must
    be next to `SimCity` and `SimCityData`, not inside a new folder.
