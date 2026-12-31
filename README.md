@@ -15,16 +15,15 @@ You need Windows 10 or 11, your own copy of SimCity (2013) version 10.3.6.0, sta
    The new mod never sends the program's saves. Then **close SimCity**.
 2. **Find the game folder:** in the EA app, **SimCity**, **Manage**, **View properties**, **Browse**. It holds the
    folders `SimCity` and `SimCityData`.
-3. **Move old files out, if they are there:** `SimCity\d3d9.dll` and `mods\simoder.base`, to a folder on your desktop,
-   and keep them there. A graphics mod that uses `d3d9.dll` stops working.
-4. **Download the zip with "full" in its name** and extract it into the game folder. Get it only from the official
-   links on this page. If Windows says files are already there, click **Cancel** and do step 3 again. Afterwards
-   `mods` must be next to `SimCity` and `SimCityData`, not inside a new folder.
+3. **Look for Simoder**, the mod loader: a file `SimCity\d3d9.dll` or a folder `mods\simoder.base`. If you find neither,
+   take the zip with **"full"** in its name. If you use Simoder, take the one with **"plugin"** in its name, and update
+   Simoder first if it is older than 0.4.0. A `d3d9.dll` from a graphics mod cannot be used together with Simoder.
+4. **Download that zip** and extract it into the game folder. Get it only from the official links on this page. With
+   the "full" zip, if Windows says files are already there, click **Cancel** and do step 3 again. Afterwards `mods` must
+   be next to `SimCity` and `SimCityData`, not inside a new folder.
 5. **Start SimCity**, open **Mods**, then **Native DLLs**, and approve **OpenRegions**. It is a program that runs inside
    the game, and other mods can read your OpenRegions login, so only use mods you trust. Close SimCity and start it again.
 6. **Log in with Discord** in your browser. The server is built into the download, so you don't type an address.
-
-If Simoder offers to update itself, say **no**.
 
 While you play, click **Save to server** under **Options** before you leave a city, and wait until it has finished.
 
