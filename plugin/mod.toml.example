@@ -1,0 +1,16 @@
+schemaVersion = 2
+format = "simoder.native-devtool"
+kind = "developer-mod"
+hostAbiVersion = 2
+
+[metadata]
+id = "openregions.plugin"
+name = "OpenRegions"
+version = "0.1.0"
+author = "OpenRegions"
+description = "Play SimCity regions together on the OpenRegions community server"
+
+[native]
+entry = "openregions_plugin.dll"
+sha256 = "PUT-THE-SHA-256-OF-THE-DLL-HERE"
+abi = 2

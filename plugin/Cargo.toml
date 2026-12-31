@@ -1,0 +1,59 @@
+[package]
+name = "openregions-plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+license = "MIT"
+description = "Simoder ABI v2 plugin that does the work of the player's OpenRegions.exe inside the game process"
+
+[lib]
+name = "openregions_plugin"
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# Build OpenSSL from source with cargo (slow). Without it OPENSSL_DIR names a static 32-bit build.
+vendored = ["openssl/vendored"]
+
+[dependencies]
+# OpenSSL 3.5 is the long-term line that still serves TLS 1.0. openssl-sys 0.9.119 moves the
+# vendored build to 4.x, so both are pinned.
+openssl = "=0.10.82"
+openssl-sys = "=0.9.118"
+foreign-types = "0.3"
+serde_json = "1"
+flate2 = "1"
+toml = { version = "1", default-features = false, features = ["parse", "serde", "std"] }
+
+[build-dependencies]
+winresource = { version = "0.1", default-features = false }
+
+[dependencies.windows-sys]
+version = "0.61"
+features = [
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_Com",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+]
+
+# Unwinding stays on: every export and every thread catches a panic, so that a bug ends one
+# connection and not the player's game.
+[workspace]
+members = []
+
+[profile.release]
+panic = "unwind"
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "s"
