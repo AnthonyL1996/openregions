@@ -14,6 +14,11 @@
 // Whatever goes wrong here, the game's own start window goes on without us; only
 // after a log out it asks the player to start the game again.
 // Written for the game's 2011 WebKit: plain ES5, ASCII only.
+//
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (c) 2026 the OpenSCP contributors. Free software: you can pass it on
+// and change it under the GNU General Public License, version 3 or any later one.
+// It comes without any warranty. The licence: https://www.gnu.org/licenses/gpl-3.0.html
 (function () {
   'use strict';
 
