@@ -2,8 +2,7 @@
 
 Play SimCity (2013) regions together on the community server at openregions.org.
 
-> **Not ready to install yet: there is no download.** The steps below are how it will work. They have not been
-> tried as a whole with a released download.
+> **The download isn't up yet.** The steps below are how you install it once it is.
 
 ## Install
 
