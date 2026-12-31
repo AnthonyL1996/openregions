@@ -61,14 +61,26 @@ pub fn refused(head: &Head) -> Option<Refused> {
 /// What a game session needs besides the login, with limits on how often one is asked for.
 #[derive(Default)]
 struct Game {
-    session: Option<(String, u64)>,
+    /// With its end and the number of the login that it was made with: it counts for that one only.
+    session: Option<(String, u64, u64)>,
     asked: Vec<Instant>,
     failed: Option<(Instant, Duration, Refuse)>,
 }
 
 /// Without the player's own click the browser opens this often in one start of the game.
 const BY_ITSELF: u8 = 3;
+/// A start window that works shows its button sooner than this after the game was refused: its script asks again every
+/// 6 seconds at most (`start_window.js`), and the plugin looks for its questions several times a second (`page.rs`).
+const NO_WINDOW: Duration = Duration::from_secs(8);
 const SIGN_OUT_TIME: Duration = Duration::from_secs(8);
+const NO_NUMBER: u64 = u64::MAX;
+pub const LOGIN_CHANGES: Refuse = Refuse(503, "login_changes");
+
+/// Two players, each as the server's number and the number of the login? The same login is the same player. Without the
+/// server's word on who it is, another login is another player.
+fn another(first: (u64, u64), now: (u64, u64)) -> bool {
+    first.1 != now.1 && (matches!(now.0, 0 | NO_NUMBER) || first.0 != now.0)
+}
 
 /// The browser login: asked for, under way, and how the last one ended.
 #[derive(Default)]
@@ -80,6 +92,14 @@ struct Asked {
     by_itself: u8,
     /// The player logged out: only they start the next login.
     left: bool,
+    /// The start window says that the player sees our button or our question there.
+    window: bool,
+    /// Until when a refusal may wait for our button: then the game's own alert does not come before our question.
+    hoping: Option<Instant>,
+    /// A city was opened in this start.
+    city: bool,
+    /// Since when the game is refused for want of a login, and the number that `who` gave then.
+    refused: Option<(Instant, u64)>,
 }
 
 /// For the button and the note in the game.
@@ -102,6 +122,12 @@ pub struct Login {
     /// One renewal at a time; the others wait for its result.
     flight: Mutex<()>,
     game: Mutex<Game>,
+    /// Whose game session it is, as the server numbers its players, and the number of the login that it was made with.
+    /// 0: not known yet, `NO_NUMBER`: the server did not say it.
+    whose: Mutex<(u64, u64)>,
+    /// The one that this start of the game belongs to, and the login they had then: the first that a request of the game or
+    /// the start window went on with. The game keeps who plays until it ends.
+    plays: Mutex<Option<(u64, u64)>>,
     ws: Mutex<Option<(Server, String)>>,
     sign_in: Box<dyn SignIn>,
     asked: Mutex<Asked>,
@@ -118,6 +144,8 @@ impl Login {
             number: AtomicU64::new(0),
             flight: Mutex::default(),
             game: Mutex::default(),
+            whose: Mutex::default(),
+            plays: Mutex::default(),
             ws: Mutex::new(config.ws.clone()),
             sign_in,
             asked: Mutex::default(),
@@ -155,6 +183,87 @@ impl Login {
             asked.wanted = true;
             asked.by_itself += 1;
         }
+    }
+
+    /// The player sees our button in the start window.
+    pub fn window_shown(&self) {
+        lock(&self.asked).window = true;
+    }
+
+    /// Not any more: a fault. The game may sit still now, so nobody waits for its next request.
+    pub fn window_gone(&self) {
+        let (out, number) = (self.state() != State::In, self.who().1);
+        self.window_left();
+        if out {
+            self.refused(number);
+        }
+    }
+
+    /// The start window may still get our button: for this long a refusal can wait for it.
+    pub fn window_comes(&self, within: Duration) {
+        lock(&self.asked).hoping = Some(Instant::now() + within);
+    }
+
+    /// The player is in the game now, away from the start window. A login that ends now needs the browser by itself again.
+    pub fn window_left(&self) {
+        let mut asked = lock(&self.asked);
+        (asked.window, asked.hoping) = (false, None);
+    }
+
+    pub fn in_a_city(&self) {
+        self.window_left();
+        lock(&self.asked).city = true;
+    }
+
+    pub fn city_opened(&self) -> bool {
+        lock(&self.asked).city
+    }
+
+    /// Before the game hears that it needs a login: our button first, if it is about to come.
+    pub fn wait_for_window(&self, stopped: impl Fn() -> bool) {
+        while !stopped() {
+            {
+                let asked = lock(&self.asked);
+                if asked.window || asked.hoping.is_none_or(|until| Instant::now() >= until) {
+                    return;
+                }
+            }
+            std::thread::sleep(Duration::from_millis(25));
+        }
+    }
+
+    /// The game's request went out with a login.
+    pub fn accepted(&self) {
+        lock(&self.asked).refused = None;
+    }
+
+    /// A request of the game was refused because there is no login. `number`: of `who`, from before it.
+    pub fn refused(&self, number: u64) {
+        let mut asked = lock(&self.asked);
+        if asked.refused.is_none_or(|(_, before)| before != number) {
+            asked.refused = Some((Instant::now(), number));
+        }
+    }
+
+    /// Nobody may be left without a way to log in: when the game is refused and our button did not show itself,
+    /// the browser opens by itself. True when it was asked for.
+    pub fn without_window(&self) -> bool {
+        let number = self.who().1;
+        {
+            let asked = lock(&self.asked);
+            // Another number: there was a login since.
+            let due = asked.refused.is_some_and(|(at, before)| before == number && at.elapsed() >= NO_WINDOW);
+            if asked.window || asked.wanted || asked.running || !due {
+                return false;
+            }
+        }
+        self.want_sign_in();
+        let mut asked = lock(&self.asked);
+        // Not yet, so soon after the last one: then it is kept, because the game may not ask again.
+        if asked.wanted || asked.left || asked.by_itself >= BY_ITSELF {
+            asked.refused = None;
+        }
+        asked.wanted
     }
 
     /// The player clicked "Log in". While the page is open already, open it once more.
@@ -212,11 +321,7 @@ impl Login {
             self.other_login();
             std::mem::take(&mut *held).tokens.filter(Tokens::usable).map(|t| t.access)
         };
-        {
-            let mut game = lock(&self.game);
-            game.session = None;
-            game.failed = None;
-        }
+        self.drop_older_session();
         // Without an answer the server keeps a login that nobody has the keys of any more.
         let told = token.is_some_and(|token| {
             self.upstream.json(&self.server, "POST", &format!("{API}/auth/logout"), Some(&token), None, None, SIGN_OUT_TIME, RENEW_GRACE)
@@ -255,6 +360,10 @@ impl Login {
         };
         let mut asked = lock(&self.asked);
         (asked.wanted, asked.running, asked.ended, asked.why) = (false, false, Some(Instant::now()), why);
+        // The player said no, or the server did. The same page again would not help, unless the game asks once more.
+        if matches!(why, "" | "access_denied" | "not_invited" | "banned") {
+            asked.refused = None;
+        }
     }
 
     /// Store a new login and use it from now on.
@@ -269,10 +378,19 @@ impl Login {
             drop(held);
             log::event("signed_in", if saved { "" } else { "not_saved" });
         }
-        // Not inside the lock above: a game login holds this one while it waits for a renewal. The
-        // old session can be another player's.
+        // Not inside the lock above: a game login holds this one while it waits for a renewal.
+        self.drop_older_session();
+    }
+
+    /// The game session of the login before can be another player's. One that was made meanwhile for this login stays.
+    fn drop_older_session(&self) {
         let mut game = lock(&self.game);
-        game.session = None;
+        let number = self.who().1;
+        game.session.take_if(|session| session.2 != number);
+        let mut whose = lock(&self.whose);
+        if whose.1 != number {
+            *whose = (0, 0);
+        }
         game.failed = None;
     }
 
@@ -347,9 +465,10 @@ impl Login {
             Some(refresh) => refresh,
             None => {
                 let stored = self.store.load()?.ok_or(NO_LOGIN)?;
-                let held = lock(&self.held);
+                let mut held = lock(&self.held);
                 if held.tokens.as_ref().is_none_or(|mine| mine.player != stored.player) {
                     self.other_login();
+                    held.tokens = None; // the one before has another number
                 }
                 stored.refresh
             }
@@ -400,8 +519,8 @@ impl Login {
     pub fn session(&self, refused: Option<&str>) -> Result<String, Refuse> {
         const HOUR: u64 = 3_600_000;
         let mut game = lock(&self.game); // held during the request: one login at a time
-        if let Some((session, until)) = &game.session {
-            if refused != Some(session) && log::now_ms() + 300_000 < *until {
+        if let Some((session, until, login)) = &game.session {
+            if refused != Some(session) && log::now_ms() + 300_000 < *until && *login == self.who().1 {
                 return Ok(session.clone());
             }
         }
@@ -416,9 +535,9 @@ impl Login {
         }
         game.asked.push(Instant::now());
         match self.game_login() {
-            Ok((session, until)) => {
+            Ok((session, until, login)) => {
                 let until = until.clamp(log::now_ms() + 360_000, log::now_ms() + 24 * HOUR);
-                game.session = Some((session.clone(), until));
+                game.session = Some((session.clone(), until, login));
                 game.failed = None;
                 log::event("game_session", "");
                 Ok(session)
@@ -427,6 +546,7 @@ impl Login {
                 let last = game.failed.map_or(Duration::ZERO, |(_, wait, _)| wait);
                 let wait = (last * 2).clamp(Duration::from_secs(5), Duration::from_secs(60));
                 game.session = None;
+                *lock(&self.whose) = (0, 0);
                 game.failed = Some((Instant::now(), wait, why));
                 log::event("game_session_failed", why.1);
                 Err(why)
@@ -434,8 +554,21 @@ impl Login {
         }
     }
 
-    fn game_login(&self) -> Result<(String, u64), Refuse> {
-        let mut token = self.token(None)?;
+    /// The token and the number of the login that it is of.
+    fn numbered_token(&self, refused: Option<&str>) -> Result<(String, u64), Refuse> {
+        for _ in 0..3 {
+            let number = self.who().1;
+            let token = self.token(refused)?;
+            if self.who().1 == number {
+                return Ok((token, number));
+            }
+        }
+        Err(LOGIN_CHANGES)
+    }
+
+    /// The game session, its end and the number of the login.
+    fn game_login(&self) -> Result<(String, u64, u64), Refuse> {
+        let (mut token, mut number) = self.numbered_token(None)?;
         for attempt in 0..2 {
             let (head, doc) = self.upstream.json(&self.server, "POST", "/login.json", Some(&token), None, Some(&json!({})),
                                                  ASK_TIME, Duration::ZERO)?;
@@ -445,9 +578,11 @@ impl Login {
                     let session = doc["sessionId"].as_str().filter(|s| s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit()));
                     let good = doc["resultCode"].as_i64() == Some(0);
                     let until = doc["expiresMs"].as_u64().unwrap_or(0);
-                    return session.filter(|_| good).map(|s| (s.to_string(), until)).ok_or(Refuse(502, "game_login_answer"));
+                    let player = doc["userId"].as_u64().filter(|id| *id != 0).unwrap_or(NO_NUMBER);
+                    *lock(&self.whose) = (player, number);
+                    return session.filter(|_| good).map(|s| (s.to_string(), until, number)).ok_or(Refuse(502, "game_login_answer"));
                 }
-                401 if attempt == 0 => token = self.token(Some(&token))?,
+                401 if attempt == 0 => (token, number) = self.numbered_token(Some(&token))?,
                 401 => return Err(NO_LOGIN),
                 403 => return Err(Refuse(403, "not_allowed")),
                 _ => return Err(Refuse(503, "game_login")),
@@ -472,6 +607,79 @@ impl Login {
             }
         }
         Err(NO_LOGIN)
+    }
+
+    /// Is somebody else logged in than the player that this start of the game belongs to? Asks
+    /// nothing and never waits: `game` is held while the server is asked.
+    pub fn other_player(&self) -> bool {
+        let now = self.plays_now();
+        now.0 != 0 && lock(&self.plays).is_some_and(|first| another(first, now))
+    }
+
+    /// The player and the number of the login in use; the player is 0 when the game session is of another login, or not there.
+    fn plays_now(&self) -> (u64, u64) {
+        let ((player, login), number) = (*lock(&self.whose), self.who().1);
+        (if login == number { player } else { 0 }, number)
+    }
+
+    /// A login, but nobody knows yet whose.
+    pub fn not_known(&self) -> bool {
+        matches!(self.state(), State::In) && self.plays_now().0 == 0
+    }
+
+    /// May this login not go on in this start? Only after `session` gave one: the first is written down here.
+    /// `LOGIN_CHANGES`: nobody knows at this moment whose it is.
+    pub fn not_the_first(&self) -> Result<bool, Refuse> {
+        let now = self.plays_now();
+        let mut plays = lock(&self.plays);
+        match *plays {
+            None if now.0 == 0 => Err(LOGIN_CHANGES),
+            Some(first) if now.0 == 0 && first.1 != now.1 => Err(LOGIN_CHANGES),
+            None => {
+                *plays = Some(now);
+                Ok(false)
+            }
+            Some(first) => {
+                if first.0 == NO_NUMBER && first.1 == now.1 && now.0 != 0 {
+                    *plays = Some(now); // the server says it now
+                }
+                Ok(another(first, now))
+            }
+        }
+    }
+
+    /// The same for a request that needs no game session: then it is asked for, to know the player.
+    pub fn ask_other_player(&self) -> Result<bool, Refuse> {
+        self.token(None)?; // first, as in `ask`
+        self.session(None)?; // without an answer it stays unknown who this is, so nothing goes out
+        self.not_the_first()
+    }
+
+    /// Whether the game can go on to the server now, for its start window: "" or why not. Asks the server.
+    pub fn trouble(&self) -> &'static str {
+        let state = self.state();
+        if matches!(state, State::Busy) {
+            return "";
+        }
+        // Asked first in every state: it is quick, and it says whether an older failure still counts.
+        let info = self.upstream.json(&self.server, "GET", &format!("{API}/info"), None, None, None, SIGN_OUT_TIME, Duration::ZERO);
+        if !info.is_ok_and(|(head, _)| head.status < 500) {
+            return "server_away";
+        }
+        if matches!(state, State::Out(_)) {
+            return "";
+        }
+        lock(&self.game).failed = None; // at most four a minute all the same
+        match self.session(None).err() {
+            None => match self.not_the_first() {
+                Ok(other) => if other { "other_player" } else { "" },
+                Err(_) => "", // `not_known`: asked once more
+            },
+            // The login may have ended just now. With one that the server does not take the game must not go on.
+            Some(NO_LOGIN) => if matches!(self.state(), State::In) { "login_refused" } else { "" },
+            Some(Refuse(403, _)) => "not_allowed",
+            Some(_) => "server_away",
+        }
     }
 
     /// Where the live connection goes: the setting, or what the server says once.
@@ -545,6 +753,48 @@ mod tests {
         }
         std::fs::remove_dir_all(&folder).unwrap();
     }
+
+    #[test]
+    fn nobody_else_goes_on_in_one_start() {
+        let folder = std::env::temp_dir().join(format!("openregions-first-player-{}", std::process::id()));
+        let login = login(&folder, "a-new-access-token");
+        let is = |player: u64, number: u64| *lock(&login.whose) = (player, number);
+        login.run_sign_in();
+        let one = login.who().1;
+        assert!(login.not_known() && login.not_the_first() == Err(LOGIN_CHANGES), "nobody goes on before it is known who it is");
+        assert!(lock(&login.plays).is_none());
+        // The server says who it is only later: the same login all the same.
+        is(NO_NUMBER, one);
+        assert_eq!(login.not_the_first(), Ok(false));
+        is(7, one);
+        assert!(login.not_the_first() == Ok(false) && !login.other_player());
+        assert_eq!(*lock(&login.plays), Some((7, one)));
+        lock(&login.game).session = Some(("a".repeat(64), log::now_ms() + 3_600_000, one));
+        assert!(login.session(None).is_ok());
+        // Another login, at the moment that the session of the one before is still there.
+        login.other_login();
+        let two = login.who().1;
+        assert!(login.session(None).is_err(), "the session of another login");
+        is(7, one);
+        assert_eq!(login.not_the_first(), Err(LOGIN_CHANGES), "the player of another login");
+        for (player, second) in [(8, true), (NO_NUMBER, true), (7, false)] {
+            is(player, two);
+            assert_eq!(login.not_the_first(), Ok(second), "{player}");
+            assert_eq!(login.other_player(), second, "{player}");
+        }
+        // What is cleared late is only what belongs to the login before.
+        let session = |number: u64| lock(&login.game).session = Some(("a".repeat(64), log::now_ms() + 3_600_000, number));
+        session(two);
+        login.drop_older_session();
+        assert!(login.session(None).is_ok() && login.not_the_first() == Ok(false));
+        session(one);
+        is(7, one);
+        login.drop_older_session();
+        assert!(lock(&login.game).session.is_none() && *lock(&login.whose) == (0, 0));
+        assert_eq!(*lock(&login.plays), Some((7, one)), "the first one stays");
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
     #[test]
     fn after_a_log_out_only_the_player_logs_in() {
         let folder = std::env::temp_dir().join(format!("openregions-log-out-{}", std::process::id()));
@@ -566,6 +816,57 @@ mod tests {
         assert!(!login.take_wish(), "the game asks, not the player");
         login.sign_in_now();
         assert!(login.take_wish());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    /// Seen in the real game: our script came too late, and the player had no way at all to log in.
+    #[test]
+    fn a_refused_game_without_our_button_opens_the_browser() {
+        let folder = std::env::temp_dir().join(format!("openregions-no-window-{}", std::process::id()));
+        let login = login(&folder, "a-new-access-token");
+        let long_ago = || lock(&login.asked).refused = Instant::now().checked_sub(NO_WINDOW).map(|at| (at, login.who().1));
+        let nothing = || !login.without_window() && !login.take_wish();
+        assert!(nothing(), "the game was not refused");
+        login.refused(login.who().1);
+        assert!(nothing(), "the window gets its time");
+        login.window_shown();
+        long_ago();
+        assert!(nothing(), "never beside a button that works");
+        login.window_gone(); // the game was refused before and may sit still: it is not forgotten
+        assert!(login.without_window() && login.take_wish());
+        long_ago();
+        assert!(nothing(), "one at a time");
+        login.run_sign_in();
+        assert!(nothing(), "there is a login now");
+        login.refused(login.who().1 - 1);
+        lock(&login.asked).refused.as_mut().unwrap().0 -= NO_WINDOW;
+        assert!(nothing(), "a request from before that login");
+        // So soon after the last page there is no new one, but the game does not have to ask again.
+        long_ago();
+        assert!(nothing() && nothing());
+        lock(&login.asked).ended = None;
+        assert!(login.without_window() && login.take_wish());
+        login.run_sign_in();
+        // A fault takes the button away before the game was refused at all: with a login that is nothing.
+        login.window_gone();
+        assert!(lock(&login.asked).refused.is_none());
+        // Never after the player logged out.
+        assert_eq!(login.sign_out(|| None), Ok(()));
+        login.window_gone();
+        assert!(lock(&login.asked).refused.is_some());
+        lock(&login.asked).ended = None;
+        long_ago();
+        assert!(nothing());
+        // Not without end.
+        lock(&login.asked).left = false;
+        let mut opened = 2;
+        for _ in 0..9 {
+            long_ago();
+            opened += u8::from(login.without_window() && login.take_wish());
+            let mut asked = lock(&login.asked);
+            (asked.running, asked.ended) = (false, None);
+        }
+        assert_eq!(opened, BY_ITSELF);
         std::fs::remove_dir_all(&folder).unwrap();
     }
 

@@ -110,9 +110,12 @@ fn look(read: impl Fn(u32) -> Option<u32>) -> Result<Seen, &'static str> {
     let count = field(SCRIPTS, 8).filter(|count| (1..=MAX_BUCKETS).contains(count)).ok_or("no_scripts")?;
     for (there, (_, pack, _)) in seen.scripts.iter_mut().zip(PACKS) {
         let mut entry = field(buckets, pack % count * 4).ok_or("other_scripts")?;
-        for _ in 0..MAX_CHAIN {
+        for length in 0.. {
             if entry == 0 {
                 break;
+            }
+            if length == MAX_CHAIN {
+                return Err("other_scripts"); // no end: not the list we know
             }
             if read(entry).ok_or("other_scripts")? == pack {
                 let version = field(entry, SCRIPT_VERSION).ok_or("other_scripts")?;
@@ -449,9 +452,9 @@ mod tests {
         let mut memory = memory(&[]);
         memory.extend([(ENTRY + SCRIPT_VERSION, 0), (ENTRY + 0x100 + SCRIPT_VERSION, u32::MAX), (ENTRY + 0x200 + SCRIPT_NEXT, 0)]);
         assert_eq!(seen(&memory).unwrap().scripts, [false, false, true, false]);
-        // A chain without an end.
+        // A chain without an end is not the list we know: then nothing is reported.
         memory.insert(ENTRY + 0x200 + SCRIPT_NEXT, ENTRY);
-        assert_eq!(seen(&memory).unwrap().scripts, [false, false, true, false]);
+        assert_eq!(seen(&memory).unwrap_err(), "other_scripts");
     }
 
     #[test]

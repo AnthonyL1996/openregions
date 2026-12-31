@@ -30,12 +30,14 @@ pub mod mods;
 pub mod names;
 pub mod net;
 pub mod packs;
+pub mod page;
 pub mod notes;
 pub mod peer;
 pub mod relay;
 pub mod saver;
 pub mod service;
 pub mod sign_in;
+pub mod start_window;
 pub mod states;
 pub mod store;
 pub mod tls;
@@ -43,6 +45,7 @@ pub mod trust;
 pub mod upstream;
 
 use abi::{SdHandle, SdHostApiV2, SdModuleDescriptorV2, SdResult};
+use page::Host;
 use service::Service;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -74,6 +77,8 @@ enum State {
 struct Generation {
     owner: SdHandle,
     state: State,
+    /// The way into the game's page, or why there is none.
+    page: Result<Host, &'static str>,
     service: Option<Service>,
 }
 
@@ -98,7 +103,9 @@ fn prepare(host: &SdHostApiV2) -> SdResult {
         return SdResult::Conflict;
     }
     log::mark_loaded();
-    all.push(Generation { owner: host.owner, state: State::Prepared, service: None });
+    // SAFETY: Simoder's own table, which it never takes away while the game runs.
+    let page = unsafe { Host::from_table(host.facets[3]) };
+    all.push(Generation { owner: host.owner, state: State::Prepared, page, service: None });
     SdResult::Ok
 }
 
@@ -111,7 +118,7 @@ fn admit(owner: SdHandle) -> SdResult {
         return SdResult::Invalid;
     }
     // Everything else, also reading the settings, happens on the service's own thread.
-    match Service::start() {
+    match Service::start(generation.page) {
         Some(service) => generation.service = Some(service),
         None => return SdResult::OperationFailed,
     }
@@ -186,7 +193,7 @@ pub unsafe extern "C" fn SimoderModule_QueryV2(
 }
 
 /// # Safety
-/// `host` is null or the host's table, valid during this call. Nothing of it is kept.
+/// `host` is null or the host's table, valid during this call. Only the function for the game's page is kept.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn SimoderModule_PrepareV2(host: *const SdHostApiV2) -> SdResult {
     guarded(|| {

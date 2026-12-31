@@ -39,7 +39,7 @@ pub struct SdHeader {
     pub version: u32,
 }
 
-/// Only the header and the owner are read; the facet tables are never used.
+/// Only the header, the owner and the last facet (Simoder's semantic table, `page.rs`) are read.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SdHostApiV2 {

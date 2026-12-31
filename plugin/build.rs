@@ -6,6 +6,7 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     println!("cargo:rerun-if-env-changed=OPENREGIONS_SERVER");
     println!("cargo:rerun-if-env-changed=OPENREGIONS_ONLY_THIS_PC");
+    println!("cargo:rerun-if-env-changed=OPENREGIONS_SERVER_NAME");
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows") {
         version_info().expect("the version information could not be built in: rc.exe of the Windows SDK, or windres, is needed");
     }

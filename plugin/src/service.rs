@@ -13,6 +13,8 @@ use crate::names::Names;
 use crate::notes::Notes;
 use crate::packs::Packs;
 use crate::saver::{RealClock, Saver, Settings};
+use crate::page::{Host, Page};
+use crate::start_window;
 use crate::states::States;
 use crate::trust::Trust;
 use crate::{address, list, lock, log, peer, tls};
@@ -39,6 +41,8 @@ struct Shared {
     first_list: AtomicBool,
     first_tls: AtomicBool,
     trust: Trust,
+    /// The way into the game's page, or why there is none.
+    page: Result<Host, &'static str>,
     /// Set once the certificate and the login are ready; the ports are open before that.
     ready: OnceLock<Option<(SslContext, Door)>>,
 }
@@ -71,7 +75,7 @@ fn spawn_with(shared: &Arc<Shared>, name: &str, stack: usize, work: impl FnOnce(
 }
 
 impl Service {
-    pub fn start() -> Option<Service> {
+    pub fn start(page: Result<Host, &'static str>) -> Option<Service> {
         let shared = Arc::new(Shared {
             stop: Arc::default(),
             threads: Mutex::default(),
@@ -79,6 +83,7 @@ impl Service {
             first_list: AtomicBool::new(false),
             first_tls: AtomicBool::new(false),
             trust: Trust::default(),
+            page,
             ready: OnceLock::new(),
         });
         let own = shared.clone();
@@ -114,6 +119,9 @@ impl Service {
     }
 }
 
+/// Simoder reached the page 3.4 seconds after the plugin in the real game, and our button needs about one more.
+const WINDOW_COMES: Duration = Duration::from_secs(8);
+
 const UNKNOWN_GAME: &str = "OpenRegions does not know this version of SimCity, or another mod changed the same place in the game, so \
                             no city is opened or saved. Tell the server operator";
 
@@ -131,6 +139,9 @@ fn run(shared: &Arc<Shared>) {
         }
     };
     log::open(&dir);
+    // First of all: the game may be about to load its files.
+    let old_file = || if let Some(game) = config.game_dir.clone().or_else(mods::game_dir) { start_window::remove(&game) };
+    old_file();
     let open = |port| net::listen_loopback(port).inspect_err(|e| {
         log::event("port_failed", format_args!("{port} {}", e.raw_os_error().unwrap_or(0)));
     });
@@ -152,6 +163,7 @@ fn run(shared: &Arc<Shared>) {
         return log::event("no_thread", "");
     }
     accept_loop(shared, &config, &lists, &games);
+    old_file(); // the game may have closed it by now
 }
 
 /// The slow parts of starting, beside the list that is served at once; then the renewals.
@@ -193,6 +205,10 @@ fn prepare_and_renew(shared: &Arc<Shared>, config: Config, dir: &Path, pointed: 
             failed();
         }
     }
+    // Before the first request can be refused: that one waits for our button.
+    if let Ok((_, door)) = &made && door.config.start_window && shared.page.is_ok() {
+        door.login.window_comes(WINDOW_COMES);
+    }
     let _ = shared.ready.set(made.ok());
     let Some(Some((_, door))) = shared.ready.get() else { return };
     let mut both = true;
@@ -213,13 +229,26 @@ fn prepare_and_renew(shared: &Arc<Shared>, config: Config, dir: &Path, pointed: 
         door.saver.cannot_start();
         failed();
     }
-    if door.login.token(None) == Err(NO_LOGIN) {
+    // With our button in the start window the player opens the browser there. Should the window not show it, then the
+    // browser opens after the first request of the game that is refused (`without_window`).
+    let way = if door.config.start_window { shared.page } else { Err("off") }.and_then(|host| {
+        let own = shared.clone();
+        spawn(shared, "page", move || start_page(&own, host)).then_some(()).ok_or("no_thread")
+    });
+    if let Err(why) = way {
+        log::event("page_script", why);
+        door.login.window_left();
+    }
+    if door.login.token(None) == Err(NO_LOGIN) && way.is_err() {
         door.login.want_sign_in();
     }
     let mut mods = door.config.game_dir.clone().or_else(mods::game_dir).map(Mods::new);
     let wanted = door.config.expansions;
     let mut packs = door.config.game_dir.clone().or_else(mods::game_dir).filter(|_| wanted).map(|game| Packs::new(game, crate::game_save::is_busy));
     while !shared.stop.stopped() {
+        if door.login.without_window() {
+            log::event("start_window_silent", "");
+        }
         if door.login.take_wish() {
             let own = shared.clone();
             let started = spawn_with(shared, "sign-in", SIGN_IN_STACK, move || {
@@ -245,6 +274,27 @@ fn prepare_and_renew(shared: &Arc<Shared>, config: Config, dir: &Path, pointed: 
             }
         }
         door.login.tick();
+    }
+}
+
+/// Our login in the game's start window, until that is over.
+fn start_page(shared: &Arc<Shared>, host: Host) {
+    let Some(Some((_, door))) = shared.ready.get() else { return };
+    let own = shared.clone();
+    let answer = move |method: &str, query: &str| match own.ready.get() {
+        Some(Some((_, door))) => door.login_answer(method, query).unwrap_or(serde_json::Value::Null),
+        _ => serde_json::Value::Null,
+    };
+    let work = || Page {
+        host,
+        login: &door.login,
+        answer: Arc::new(answer.clone()),
+        beside: &|work| spawn(shared, "page-answer", work),
+        stopped: &|| shared.stop.stopped(),
+    }.run();
+    if catch_unwind(AssertUnwindSafe(work)).is_err() {
+        log::event("bug", "in the start window");
+        door.login.window_gone();
     }
 }
 

@@ -4,14 +4,14 @@ use crate::city_file::hex;
 use crate::config::Config;
 use crate::http::{self, Body, Framing, Head, Refuse, Route};
 use crate::log;
-use crate::login::{Login, NO_LOGIN, Refused, State, refused};
+use crate::login::{LOGIN_CHANGES, Login, NO_LOGIN, Refused, State, refused};
 use crate::names::{self, Names};
 use crate::net::{Conn, Pieces, Wire};
 use crate::relay;
 use crate::saver::{Event, Saver};
 use crate::states::{self, States};
 use crate::upstream::{Upstream, read_answer};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::io::Write as _;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,14 +39,39 @@ struct Keys {
 }
 
 impl Door {
+    /// What a request needs. Without a login the browser opens after a while, unless the start window has our button.
     fn keys(&self, with_session: bool, old: Option<(&Keys, Refused)>) -> Result<Keys, Refuse> {
+        let number = self.login.who().1;
+        let keys = self.find_keys(with_session, old);
+        match &keys {
+            Err(NO_LOGIN) => {
+                self.login.refused(number);
+                self.login.wait_for_window(|| self.upstream.stop.stopped());
+            }
+            Err(_) => {}
+            Ok(_) => self.login.accepted(),
+        }
+        keys
+    }
+
+    fn find_keys(&self, with_session: bool, old: Option<(&Keys, Refused)>) -> Result<Keys, Refuse> {
         let (bad_token, bad_session) = match &old {
             Some((keys, Refused::Token)) => (Some(keys.token.as_str()), None),
             Some((keys, Refused::Session)) => (None, keys.session.as_deref()),
             None => (None, None),
         };
-        let session = if with_session { Some(self.login.session(bad_session)?) } else { None };
-        Ok(Keys { token: self.login.token(bad_token)?, session })
+        for _ in 0..3 {
+            let number = self.login.who().1;
+            let session = if with_session { Some(self.login.session(bad_session)?) } else { None };
+            let token = self.login.token(bad_token)?;
+            // The game keeps who plays until it ends: nothing of it may go to the server as somebody else's.
+            let other = if with_session { self.login.not_the_first() } else { self.login.ask_other_player() };
+            if self.login.who().1 != number || other == Err(LOGIN_CHANGES) {
+                continue; // these can be of two logins
+            }
+            return if other? { Err(Refuse(403, "other_player")) } else { Ok(Keys { token, session }) };
+        }
+        Err(LOGIN_CHANGES)
     }
 
     pub fn handle(&self, wire: &mut Wire) {
@@ -133,6 +158,7 @@ impl Door {
         let target = names::target(box_id, name);
         let result = self.pass(wire, head, Route::Json, &http::normalize(&target), Some(target));
         match result {
+            Err(Refuse(_, "other_player")) => {} // not a name of the one who is logged in now
             // 401: a login that ended just now, and no change is asked twice. 403 and 404 can be of something in between;
             // the next try finds out.
             Ok(status) | Err(Refuse(status, _)) if status >= 500 || matches!(status, 401 | 403 | 404 | 408 | 429) => {
@@ -171,7 +197,7 @@ impl Door {
         let word = match self.login.state() {
             State::Busy => Some("sign_in"),
             State::Out(_) => Some("signed_out"),
-            State::In => None,
+            State::In => self.login.other_player().then_some("other_start"),
         };
         if let (Some(word), Some(list)) = (word, doc["notes"].as_array_mut()) {
             list.retain(|note| note["what"] != "login"); // the same, without what to do
@@ -181,13 +207,29 @@ impl Door {
         Ok(200)
     }
 
-    /// The login button of the same script. Only `State` and a fixed word go to the page.
+    /// The login button of the same script.
     fn login_window(&self, wire: &mut Wire, head: &Head) -> Result<u16, Refuse> {
         let origin = own_page(head)?;
         let query = head.target.split_once('?').map_or("", |(_, query)| query);
+        send_own(wire, origin, &self.login_answer(&head.method, query)?);
+        Ok(200)
+    }
+
+    /// For that button and for the start window (`page.rs`). Only `State`, a fixed word, the server's name and the player's
+    /// own go to the page.
+    pub fn login_answer(&self, method: &str, query: &str) -> Result<Value, Refuse> {
         let mut why = "";
-        match (head.method.as_str(), query) {
+        match (method, query) {
             ("GET", "") => {}
+            ("GET", "for=start") => {
+                why = self.login.trouble();
+                if why.is_empty() && self.login.not_known() {
+                    why = self.login.trouble(); // the login came while it asked
+                    if why.is_empty() && self.login.not_known() {
+                        why = "server_away";
+                    }
+                }
+            }
             ("POST", "do=in") => self.login.sign_in_now(),
             // What is played in an open city could not be saved any more.
             ("POST", "do=out" | "do=out&city=none") => {
@@ -197,12 +239,13 @@ impl Door {
             _ => return Err(Refuse(400, "bad_login_request")),
         }
         let (state, last) = match self.login.state() {
-            State::In => ("in", ""),
+            State::In => ("in", if self.login.other_player() { "other_player" } else { "" }),
             State::Busy => ("busy", ""),
             State::Out(last) => ("out", last),
         };
-        send_own(wire, origin, &json!({"state": state, "why": if why.is_empty() { last } else { why }}));
-        Ok(200)
+        Ok(json!({
+            "state": state, "why": if why.is_empty() { last } else { why }, "server": self.config.server_name,
+            "player": if state == "in" { self.login.player() } else { String::new() }}))
     }
 
     fn pass(&self, wire: &mut Wire, head: &Head, route: Route, path: &str, rewritten: Option<String>) -> Result<u16, Refuse> {
@@ -235,15 +278,12 @@ impl Door {
             if !self.saver.may_load(box_id) {
                 return Err(Refuse(503, "city_held"));
             }
+            self.login.in_a_city();
         }
         wire.allow(WHOLE);
         let with_session = !http::is_login_path(path);
         let again = framing == Framing::None && matches!(head.method.as_str(), "GET" | "HEAD");
-        let keys = self.keys(with_session, None);
-        if matches!(keys, Err(NO_LOGIN)) && !with_session {
-            self.login.want_sign_in(); // the game itself asks to log in
-        }
-        let mut keys = keys?;
+        let mut keys = self.keys(with_session, None)?;
         for attempt in 1.. {
             let up = &mut self.upstream.open(&self.config.server, WHOLE, Duration::ZERO)?;
             let lost = Refuse(502, "server_lost");

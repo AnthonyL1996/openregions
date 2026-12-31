@@ -51,7 +51,8 @@
   // The login button: its name by how things are, and why it is not done.
   var LOGIN = { 'in': 'Log out', out: 'Log in with Discord', busy: 'Log in in your browser' };
   var NO_LOGIN = {
-    city_open: 'Go to main menu first',
+    city_open: 'Log out in start window',
+    other_player: 'Start SimCity again',
     saving: 'Still saving, please wait',
     access_denied: 'Login was cancelled',
     not_invited: 'You are not invited',
@@ -64,12 +65,13 @@
   // The note at the top of the screen, by the word the plugin gives.
   var NOTES = {
     sign_in: 'Log in with Discord in your browser, then come back to the game.',
-    signed_out: 'You are not logged in, so nothing goes to the server. Open Options and click "Log in with Discord".',
+    signed_out: 'You are not logged in, so nothing goes to the server. In your city, open Options and click "Log in with Discord", or start SimCity again.',
     kept: '{city} is not on the server yet. It is kept on this PC and sent later.',
     closed: '{city} stays closed until its last save is on the server. Try again in a minute.',
     closed_mods: '{city} stays closed: its last save was made with other mods. The file saves.txt says what you can do.',
     conflict: '{city} was changed somewhere else, so it is not saved now. Go to the main menu and open it again.',
     other_player: 'Somebody else logged in, so {city} is not saved now. Log in again and open it from the main menu.',
+    other_start: 'SimCity stays with the player who was logged in first. Close SimCity and start it again to play.',
     unseen: '{city} is not saved now. Go to the main menu and open it again.',
     not_saved: '{city} is NOT saved now. Do not close the game: what you build now can be lost.',
     too_large: '{city} is too big for this server and is not saved any more.',
@@ -79,7 +81,7 @@
   };
   // These stay until they are solved, because playing on is for nothing. The
   // others go after a while.
-  var STAY = { sign_in: 1, signed_out: 1, conflict: 1, other_player: 1, unseen: 1, not_saved: 1, login: 1, stopped: 1 };
+  var STAY = { sign_in: 1, signed_out: 1, other_start: 1, conflict: 1, other_player: 1, unseen: 1, not_saved: 1, login: 1, stopped: 1 };
   var LOOK = 10000, READ = 45000;        // between two questions; to read a note
 
   // The words of ../words.json, put here by ../words.py: only languages that a

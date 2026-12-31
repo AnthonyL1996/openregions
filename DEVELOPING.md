@@ -6,12 +6,14 @@ To play, read [README.md](README.md). This page is for people who want to read o
 | :--- | :--- | :--- |
 | `plugin/` | `openregions_plugin.dll`, a native plugin for the mod loader Simoder: login, the connection to the server, saving cities | MIT (`LICENSE`) |
 | `mods/openscp-save-menu/`, `mods/openscp-market/` | The "Save to server" button and the Market window | GPL-3.0-or-later (`mods/LICENSE`) |
+| `mods/openscp-start-window/` | "Log in with Discord" in SimCity's start window, built into the DLL | GPL-3.0-or-later (`mods/LICENSE`) |
 
 ## What it does on your PC
 
 - It runs inside the game. It changes a few things in the game's memory so that the game trusts a certificate made
   for that start and asks a list on `127.0.0.1` for its server. It does this only when the bytes at the places it
   uses are those of the one known game version. It does not change the game's files.
+- It adds a "Log in with Discord" button to SimCity's start window, by running its own script there.
 - To save, it hooks into the game's window messages for a moment and calls the game's own save function.
 - It logs you in with Discord in your own browser and talks to the server over verified TLS.
 - It writes to `%LOCALAPPDATA%\OpenRegions\plugin`: logs, your login (sealed by Windows) and copies of your cities.

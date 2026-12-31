@@ -11,6 +11,15 @@ pub const ONLY_THIS_PC: Option<&str> = option_env!("OPENREGIONS_ONLY_THIS_PC");
 /// download looks for this text, so it is also where the address is read from: it cannot be there without working.
 const RELEASE: Option<&str> = option_env!("OPENREGIONS_RELEASE");
 
+/// What the game calls the server, when the settings do not say it: a build for one server has its name built in.
+const SERVER_NAME: Option<&str> = option_env!("OPENREGIONS_SERVER_NAME");
+
+/// Shown in the game's own pages, so only plain signs (as `NAME_RE` in `tools/player-helper/game_packages.py`).
+fn good_name(name: &str) -> bool {
+    let plain = |b: u8| b.is_ascii_alphanumeric() || b" .-".contains(&b);
+    (1..=32).contains(&name.len()) && name.bytes().all(plain) && name.as_bytes()[0].is_ascii_alphanumeric()
+}
+
 fn built_in() -> Option<&'static str> {
     server_in(std::hint::black_box(RELEASE)?)
 }
@@ -128,8 +137,13 @@ pub struct Config {
     pub game_dir: Option<PathBuf>,
     /// Tests: the address for the browser login goes into this file and no browser opens. Only with a server on this PC.
     pub browser_file: Option<PathBuf>,
-    /// Tell the server which expansions the player has. Only when the file says so.
+    /// Tell the server which expansions the player has; the server decides what a city gets. A build for players does it
+    /// unless the file says `off`, any other build only when the file says `on`.
     pub expansions: bool,
+    /// The server's name in the game; "" leaves the game's own.
+    pub server_name: String,
+    /// The login in the game's start window (`page.rs`).
+    pub start_window: bool,
 }
 
 pub fn data_dir() -> Option<PathBuf> {
@@ -152,7 +166,8 @@ pub fn parse(text: &str) -> Result<Config, String> {
 fn parse_with(text: &str, built_in: Option<&str>) -> Result<Config, String> {
     let (mut list_port, mut tls_port, mut max_connections) = (0_u16, 443_u16, 64_usize);
     let (mut server, mut ws, mut ca_file, mut game_dir, mut browser_file) = (None, None, None, None, None);
-    let mut expansions = false;
+    let (mut expansions, mut start_window) = (built_in.is_some(), true);
+    let mut server_name = SERVER_NAME.filter(|name| good_name(name)).unwrap_or("").to_string();
     let mut seen: Vec<&str> = Vec::new();
     for (index, line) in text.trim_start_matches('\u{feff}').lines().enumerate() {
         let line = line.trim();
@@ -177,13 +192,16 @@ fn parse_with(text: &str, built_in: Option<&str>) -> Result<Config, String> {
             "ca_file" => ca_file = Some(file()?),
             "game_dir" => game_dir = Some(file()?),
             "browser_file" => browser_file = Some(file()?),
-            "expansions" => {
-                expansions = match value {
+            "expansions" | "start_window" => {
+                let on = match value {
                     "on" => true,
                     "off" => false,
                     _ => return Err(at("on or off")),
                 };
+                if name == "expansions" { expansions = on } else { start_window = on }
             }
+            "server_name" if good_name(value) => server_name = value.to_string(),
+            "server_name" => return Err(at("letters, digits, spaces, dots and hyphens, 32 at most")),
             "max_connections" => {
                 max_connections = value.parse().ok().filter(|n| (4..=256).contains(n)).ok_or_else(|| at("4 to 256"))?;
             }
@@ -205,7 +223,7 @@ fn parse_with(text: &str, built_in: Option<&str>) -> Result<Config, String> {
     if ws.as_ref().is_some_and(|(place, _)| !server.same_site(place)) {
         return Err("ws belongs to another site than server".into());
     }
-    Ok(Config { list_port, tls_port, server, ws, ca_file, max_connections, game_dir, browser_file, expansions })
+    Ok(Config { list_port, tls_port, server, ws, ca_file, max_connections, game_dir, browser_file, expansions, server_name, start_window })
 }
 
 #[cfg(test)]
@@ -245,6 +263,11 @@ mod tests {
         for (word, on) in [("on", true), ("off", false)] {
             assert_eq!(parse(&format!("server=https://h.example\nexpansions = {word}")).unwrap().expansions, on);
         }
+        let c = parse("server=https://h.example\nserver_name = OpenRegions Europe West\nstart_window = off").unwrap();
+        assert_eq!((c.server_name.as_str(), c.start_window), ("OpenRegions Europe West", false));
+        for name in ["", "<b>", " x\"", "a_b", &"a".repeat(33)] {
+            assert!(parse(&format!("server=https://h.example\nserver_name={name}")).is_err(), "{name}");
+        }
         for bad in ["", "server=https://h.example\nserver=https://i.example", "nope=1",
                     "server=https://h.example\ntls_port=0", "server=https://h.example\nlist_port=443",
                     "server=https://h.example\nbrowser_file=C:\\x", "server=https://h.example\nws=wss://other.net", "server=https://h.example\nexpansions=1"] {
@@ -259,5 +282,16 @@ mod tests {
         assert_eq!(parse_with("expansions=on", Some(url)).unwrap().server.url(), url);
         assert_eq!(parse_with("server=http://127.0.0.1:1", Some(url)).unwrap().server.url(), "http://127.0.0.1:1");
         assert!(parse_with("", None).is_err());
+    }
+
+    #[test]
+    fn only_a_build_for_players_reports_expansions_by_itself() {
+        let players = Some("https://play.example.org");
+        let on = |text, built_in| parse_with(text, built_in).unwrap().expansions;
+        assert!(on("", players));
+        assert!(on("tls_port = 8443", players));
+        assert!(!on("expansions = off", players));
+        assert!(!on("server = https://h.example", None));
+        assert!(on("server = https://h.example\nexpansions = on", None));
     }
 }

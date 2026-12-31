@@ -243,6 +243,15 @@ fn resource(file: &mut File, entry: Entry, cap: usize) -> Result<Vec<u8>, Why> {
     if entry.packed { unpack(&raw, entry.size) } else { Ok(raw) }
 }
 
+/// One resource of a package of the game, which has to be there exactly once.
+pub fn one_resource(package: &Path, key: Key, cap: usize) -> Result<Vec<u8>, Why> {
+    let mut file = File::open(package).map_err(|_| "no_package_file")?;
+    let size = file.metadata().map_err(|_| "package_unreadable")?.len();
+    let found = Index::read(&mut file, size)?.find(|k| *k == key)?;
+    let [(_, entry)] = found[..] else { return Err("not_in_package") };
+    resource(&mut file, entry, cap)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 enum Property {
     Numbers(Vec<u32>, bool),

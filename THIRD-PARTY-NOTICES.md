@@ -26,8 +26,8 @@ The plugin names these directly: [rust-openssl](https://github.com/sfackler/rust
 ## Our own two add-ons
 
 The "Save to server" button and the Market window (`OpenSCP_SaveMenu.package`, `OpenSCP_Market.package`) are
-GPL-3.0-or-later ([licence](mods/LICENSE)). The source in [mods/](mods/) is older than what is in the 0.1.0 download
-for the Save button.
+GPL-3.0-or-later ([licence](mods/LICENSE)). Their source is in [mods/](mods/). The script for SimCity's start window
+(`mods/openscp-start-window/start_window.js`, GPL-3.0-or-later) is built into the plugin DLL.
 
 ## MIT licence of Simoder, Simoder-Base and Simoder-SDK
 
