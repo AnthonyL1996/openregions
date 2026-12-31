@@ -6,6 +6,8 @@ Play SimCity (2013) regions together on the community server at openregions.org.
 
 ## Install
 
+**No installer and no program to run:** you extract a zip into the game folder and switch the mod on in SimCity.
+
 You need Windows 10 or 11, your own copy of SimCity (2013) version 10.3.6.0, started at least once, and a Discord account.
 
 1. **Used `OpenRegions.exe` before?** Open it. If it says a save is waiting, send it first (**Send it now**, or **Log in
