@@ -4,10 +4,11 @@
 
 | Project | What we use it for | Licence |
 |---|---|---|
-| [Simoder](https://github.com/SimCity13-Modders/Simoder) 0.4.0 | The mod loader, in the "full" zip as `SimCity\d3d9.dll` | MIT |
-| [Simoder-Base](https://github.com/SimCity13-Modders/Simoder-Base) 0.4.0 | In the "full" zip as `mods\simoder.base` | MIT |
+| [Simoder](https://github.com/SimCity13-Modders/Simoder) 0.4.1 alpha, by MiamiCenter and other contributors, built by us from their unchanged source (bfe849d) | The mod loader, in the "full" zip as `SimCity\d3d9.dll` | MIT |
+| [Simoder-Base](https://github.com/SimCity13-Modders/Simoder-Base) 0.4.1 alpha | In the "full" zip as `mods\simoder.base` | MIT |
 | [Simoder-SDK](https://github.com/SimCity13-Modders/Simoder-SDK) | `plugin/src/abi.rs` follows its types and functions | MIT (text below) |
 | [OpenSSL](https://github.com/openssl/openssl) | Built into the plugin DLL | Apache-2.0 |
+| The Poznań map, by MiamiCenter | In the "full" zip as `mods\simoder.poznan-metropolitan-area`. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) | In `LICENSE.txt` in the map's folder |
 | [certifi](https://github.com/certifi/python-certifi) | Mozilla's root certificates (`plugin/public_roots.txt`), built into the DLL | [MPL-2.0](https://mozilla.org/MPL/2.0/) |
 
 Simoder contains other software, among it the `dbpf`, `rw4`, `sc-map` and `sc-properties` libraries of
@@ -22,6 +23,9 @@ The plugin names these directly: [rust-openssl](https://github.com/sfackler/rust
 [windows-sys](https://github.com/microsoft/windows-rs). To build it,
 [winresource](https://github.com/BenjaminRi/winresource) is used too. `plugin/Cargo.lock` lists every version, and
 `OpenRegions/licenses/inside-the-plugin.txt` in each zip has the licence texts of what is in the DLL.
+
+Parts of Simoder and of fluffy-open-scp are also built into the plugin DLL. `OpenRegions/THIRD-PARTY-LICENSES.txt` in each
+zip names everything in the download, with versions.
 
 ## Our own two add-ons
 
