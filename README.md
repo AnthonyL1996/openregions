@@ -2,7 +2,10 @@
 
 Play SimCity (2013) regions together on the community server at openregions.org.
 
-The big **Poznań** map comes with it.
+## First mod: MiamiCenter's big Poznań map
+
+Eight cities in one region: one of **8 km**, four of **4 km** and three of **2 km**. An ordinary SimCity city is 2 km
+wide. It is the first map mod on OpenRegions and it comes with the full download. More mods can follow.
 
 **Download:** [full](https://github.com/AnthonyL1996/openregions/releases/download/V0.1.0/OpenRegions-0.1.0-full.zip). Downloaded it before Poznań was in it? Download it again.
 Only if you keep your own Simoder (0.4.0 or newer) and don't want Poznań: [plugin](https://github.com/AnthonyL1996/openregions/releases/download/V0.1.0/OpenRegions-0.1.0-plugin.zip).
