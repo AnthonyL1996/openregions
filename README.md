@@ -1,48 +1,37 @@
 # OpenRegions
 
-The mod that lets SimCity (2013) players share regions on a community server. It is an unofficial fan project,
-not made by or connected with Electronic Arts or Maxis. You need your own copy of the game (version 10.3.6.0).
-This repository holds no game files.
+Play SimCity (2013) regions together on the community server at openregions.org.
 
-**To install it, use the download and the install guide on the server's website.** This is the source code.
+> **Not ready to install yet: there is no download.** The steps below are how it will work. They have not been
+> tried as a whole with a released download.
 
-| Folder | What | Licence |
-| :--- | :--- | :--- |
-| `plugin/` | `openregions_plugin.dll`, a native plugin for the mod loader Simoder: login, the connection to the server, saving cities | MIT (`LICENSE`) |
-| `mods/openscp-save-menu/`, `mods/openscp-market/` | The "Save to server" button and the Market window | GPL-3.0-or-later (`mods/LICENSE`) |
+## Install
 
-## What it does on your PC
+You need Windows 10 or 11, your own copy of SimCity (2013) version 10.3.6.0, started at least once, and a Discord account.
 
-- It runs inside the game. It changes a few things in the game's memory so that the game trusts a certificate made
-  for that start and asks a list on `127.0.0.1` for its server. It does this only when the bytes at the places it
-  uses are those of the one known game version. It does not change the game's files.
-- To save, it hooks into the game's window messages for a moment and calls the game's own save function.
-- It logs you in with Discord in your own browser and talks to the server over verified TLS.
-- It writes to `%LOCALAPPDATA%\OpenRegions\plugin`: logs, your login (sealed by Windows) and copies of your cities.
-- Other mods in the same game can read the login, because all mods share the game's memory.
+1. **Used `OpenRegions.exe` before?** Open it. If it says a save is waiting, send it first (**Send it now**, or **Log in
+   and play**); if the server is offline, try again later. Only when no save is waiting, choose **Remove from SimCity**.
+   The new mod never sends the program's saves. Then **close SimCity**.
+2. **Find the game folder:** in the EA app, **SimCity**, **Manage**, **View properties**, **Browse**. It holds the
+   folders `SimCity` and `SimCityData`.
+3. **Move old files out, if they are there:** `SimCity\d3d9.dll` and `mods\simoder.base`, to a folder on your desktop,
+   and keep them there. A graphics mod that uses `d3d9.dll` stops working.
+4. **Download the zip with "full" in its name** and extract it into the game folder. Get it only from the official
+   links on this page. If Windows says files are already there, click **Cancel** and do step 3 again. Afterwards
+   `mods` must be next to `SimCity` and `SimCityData`, not inside a new folder.
+5. **Start SimCity**, open **Mods**, then **Native DLLs**, and approve **OpenRegions**. It is a program that runs inside
+   the game, and other mods can read your OpenRegions login, so only use mods you trust. Close SimCity and start it again.
+6. **Log in with Discord** in your browser. The server is built into the download, so you don't type an address.
 
-## What it sends to the server
+If Simoder offers to update itself, say **no**.
 
-- Your cities: by itself while you play, and when you click "Save to server".
-- Which mods are on, and fingerprints of Simoder, maps and `.package` mods, with the names of those files and maps.
-- What the game itself asks of a server, such as regions, region chat and city names.
-- Only if `expansions = on` is set in `plugin.conf` (or built in for players): which expansion packs you own.
+While you play, click **Save to server** under **Options** before you leave a city, and wait until it has finished.
 
-`plugin/public_roots.txt` is a selection of root certificates from Mozilla's list, each unchanged.
-See `THIRD-PARTY-NOTICES.md`.
+**Already have the mod, or want to remove it?** Don't delete anything before all your cities are sent. Follow the
+[full guide](https://openregions.org/install). It goes live with the next server update.
 
-## Build
+## More
 
-On Windows in Git Bash, with Visual Studio's C++ compiler, Rust with the target `i686-pc-windows-msvc` and a static
-32-bit OpenSSL 3.5 (`plugin/build-tools/README.md`):
-
-    OPENSSL_DIR=... sh plugin/build.sh
-
-A build made this way knows no server and contacts nobody without a `plugin.conf` that names one.
-To try your own build, make the folder `mods/openregions.plugin` in the game folder, put the DLL in it with a
-`mod.toml` made from `plugin/mod.toml.example`, and approve it in the game under Mods, Native DLLs. The two
-buttons are built with `python mods/openscp-save-menu/build_package.py --out OpenSCP_SaveMenu.package` and the same
-for `openscp-market`; the files go into `SimCityData`.
-
-The test program that stands in for the game, the tests that need it and the project's notes are not part of this
-repository, so some comments in the code name files that are not here.
+- [What the mod does on your PC and what it sends](DEVELOPING.md#what-it-does-on-your-pc)
+- [Source code and building](DEVELOPING.md)
+- Unofficial fan project, not made by or connected with Electronic Arts or Maxis. No game files are included.
