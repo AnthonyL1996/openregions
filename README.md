@@ -6,13 +6,9 @@ Play SimCity (2013) regions together on the community server at openregions.org.
 
 ## Install
 
-**No installer and no program to run:** you extract a zip into the game folder and switch the mod on in SimCity.
-
 You need Windows 10 or 11, your own copy of SimCity (2013) version 10.3.6.0, started at least once, and a Discord account.
 
-1. **Used `OpenRegions.exe` before?** Open it. If it says a save is waiting, send it first (**Send it now**, or **Log in
-   and play**); if the server is offline, try again later. Only when no save is waiting, choose **Remove from SimCity**.
-   The new mod never sends the program's saves. Then **close SimCity**.
+1. **Close SimCity.**
 2. **Find the game folder:** in the EA app, **SimCity**, **Manage**, **View properties**, **Browse**. It holds the
    folders `SimCity` and `SimCityData`.
 3. **Look for Simoder**, the mod loader: a file `SimCity\d3d9.dll` or a folder `mods\simoder.base`. If you find neither,
