@@ -1,13 +1,35 @@
 # Third-party notices
 
-- The types and functions of the plugin interface (`plugin/src/abi.rs`) follow the
-  [Simoder SDK](https://github.com/SimCity13-Modders/Simoder-SDK) (MIT, text below).
-- `plugin/public_roots.txt` is a selection of root certificates from Mozilla's list, taken from certifi
-  (https://github.com/certifi/python-certifi), under the Mozilla Public License 2.0 (https://mozilla.org/MPL/2.0/).
-- The Rust libraries in `plugin/Cargo.lock` are downloaded by cargo. A built DLL also holds OpenSSL (Apache-2.0),
-  and their licence texts have to go with it.
+## Projects in the download
 
-## Simoder
+| Project | What we use it for | Licence |
+|---|---|---|
+| [Simoder](https://github.com/SimCity13-Modders/Simoder) 0.4.0 | The mod loader, in the "full" zip as `SimCity\d3d9.dll` | MIT |
+| [Simoder-Base](https://github.com/SimCity13-Modders/Simoder-Base) 0.4.0 | In the "full" zip as `mods\simoder.base` | MIT |
+| [Simoder-SDK](https://github.com/SimCity13-Modders/Simoder-SDK) | `plugin/src/abi.rs` follows its types and functions | MIT (text below) |
+| [OpenSSL](https://github.com/openssl/openssl) | Built into the plugin DLL | Apache-2.0 |
+| [certifi](https://github.com/certifi/python-certifi) | Mozilla's root certificates (`plugin/public_roots.txt`), built into the DLL | [MPL-2.0](https://mozilla.org/MPL/2.0/) |
+
+Simoder contains other software, among it the `dbpf`, `rw4`, `sc-map` and `sc-properties` libraries of
+[fluffy-open-scp](https://github.com/Fluffy-SC2013/fluffy-open-scp) (MIT) and [Luau](https://github.com/luau-lang/luau)
+(MIT). The "full" zip has the whole list in `OpenRegions/licenses/Simoder-THIRD_PARTY_NOTICES.md`.
+
+## Libraries in the plugin DLL
+
+The plugin names these directly: [rust-openssl](https://github.com/sfackler/rust-openssl) (`openssl`, `openssl-sys`),
+[foreign-types](https://github.com/sfackler/foreign-types), [serde_json](https://github.com/serde-rs/json),
+[flate2](https://github.com/rust-lang/flate2-rs), [toml](https://github.com/toml-rs/toml) and
+[windows-sys](https://github.com/microsoft/windows-rs). To build it,
+[winresource](https://github.com/BenjaminRi/winresource) is used too. `plugin/Cargo.lock` lists every version, and
+`OpenRegions/licenses/inside-the-plugin.txt` in each zip has the licence texts of what is in the DLL.
+
+## Our own two add-ons
+
+The "Save to server" button and the Market window (`OpenSCP_SaveMenu.package`, `OpenSCP_Market.package`) are
+GPL-3.0-or-later ([licence](mods/LICENSE)). The source in [mods/](mods/) is older than what is in the 0.1.0 download
+for the Save button.
+
+## MIT licence of Simoder, Simoder-Base and Simoder-SDK
 
 ```
 MIT License

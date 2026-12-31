@@ -36,4 +36,5 @@ While you play, click **Save to server** under **Options** before you leave a ci
 
 - [What the mod does on your PC and what it sends](DEVELOPING.md#what-it-does-on-your-pc)
 - [Source code and building](DEVELOPING.md)
+- [Credits: the projects and libraries we use](THIRD-PARTY-NOTICES.md)
 - Unofficial fan project, not made by or connected with Electronic Arts or Maxis. No game files are included.
